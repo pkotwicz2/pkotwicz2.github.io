@@ -47,6 +47,8 @@
   <canvas id="cached_canvas" width="420" height="120"></canvas>
   <div class="status clean" id="cached_canvas_status">#cached_canvas: origin-clean</div>
   <button data-canvas="cached_canvas" data-act="ocr">1. Draw OCR text ("CACHED OCR TEXT")</button>
+  <button data-canvas="cached_canvas" data-act="hide">Hide</button>
+  <button data-canvas="cached_canvas" data-act="show">Show</button>
   <button data-canvas="cached_canvas" data-act="taint">2. Taint canvas</button>
   <button data-canvas="cached_canvas" data-act="fill">3. fillText("BasicModeLabel")</button>
   <button data-canvas="cached_canvas" data-act="reset">Reset</button>
@@ -122,6 +124,14 @@ function loadTaintImage() {
   img.src = url;
 }
 
+function show(id) {
+  $(id).style.display = "block";
+}
+
+function hide(id) {
+  $(id).style.display = "none";
+}
+  
 function ctxOf(id) {
   return $(id).getContext('2d', { willReadFrequently: true });
 }
