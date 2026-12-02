@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>MathML Matrix Focus Example</title>
+    <style>
+      .matrix-controls {
+        margin-bottom: 1rem;
+      }
+
+      .matrix-first-cell:focus {
+        outline: 2px solid #1a73e8;
+        outline-offset: 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="matrix-controls">
+      <button type="button" class="focus-matrix-btn">
+        Focus 1st matrix element
+      </button>
+    </div>
+
+    <math display="block" aria-label="3 by 3 matrix">
+      <mrow>
+        <mo>[</mo>
+        <mtable>
+          <mtr>
+            <mtd tabindex="-1" class="matrix-first-cell"><mn>1</mn></mtd>
+            <mtd><mn>2</mn></mtd>
+            <mtd><mn>3</mn></mtd>
+          </mtr>
+          <mtr>
+            <mtd><mn>4</mn></mtd>
+            <mtd><mn>5</mn></mtd>
+            <mtd><mn>6</mn></mtd>
+          </mtr>
+          <mtr>
+            <mtd><mn>7</mn></mtd>
+            <mtd><mn>8</mn></mtd>
+            <mtd><mn>9</mn></mtd>
+          </mtr>
+        </mtable>
+        <mo>]</mo>
+      </mrow>
+    </math>
+
+    <script>
+      function initMatrixFocusDemo() {
+        const focusButton = document.querySelector('.focus-matrix-btn');
+        const firstMatrixElement = document.querySelector('.matrix-first-cell');
+
+        function handleFocusButtonClick() {
+          firstMatrixElement.focus();
+        }
+
+        focusButton.addEventListener('click', handleFocusButtonClick);
+      }
+
+      document.addEventListener('DOMContentLoaded', initMatrixFocusDemo);
+    </script>
+  </body>
+</html>
