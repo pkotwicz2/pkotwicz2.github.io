@@ -1,73 +1,66 @@
 <html lang="en"><head>
 <meta charset="utf-8">
-<title>ImageContents() non-kN32 canvas samples</title>
+<title>ImageContents() non-kN32 canvas samples (no GPU required)</title>
 <style>
   body { font-family: sans-serif; margin: 16px; }
   section { display: inline-block; vertical-align: top; margin: 0 16px 24px 0; }
   canvas { border: 1px solid #888; width: 384px; height: 192px; }
   pre { font-size: 12px; max-width: 384px; white-space: pre-wrap; }
+  #status { white-space: pre; font-family: monospace; }
 </style>
 </head>
 <body>
 <!--
-  Every <canvas> below is set up so that the canvas is eligible for OCR
-  (HTMLCanvasAccessibilityManager::ComputeHeuristicResult() ==
-  kNeedsA11ySupport) and WebElement::ImageContents() returns a bitmap whose
-  colorType() is not kN32_SkColorType:
-    * no role / aria-label / aria-labelledby / aria-describedby / title
-    * no child elements (fallback content)
-    * at least 10x10 CSS px
-    * no CanvasRenderingContext2D fillText()/strokeText() on the canvas itself,
-      so text_runs_ stays empty. Text is drawn into a worker-free
-      OffscreenCanvas and then composited, so OCR has something to read.
-    * no getImageData()/toDataURL() readback, which could turn off GPU
-      acceleration.
+  The earlier version of this page relied on GPU canvases. On a machine
+  without a usable GPU (WebGL2 unavailable, no WebGPU adapter), every 2D canvas
+  is CPU-rendered. A CPU 2D snapshot comes from a raster SkSurface whose pixel
+  ref is only *temporarily* immutable, so SkImage::asLegacyBitmap() copies it
+  to kN32 (BGRA on Linux).
+
+  This version uses CPU-only paths whose SkImage is backed by a *permanently*
+  immutable bitmap. SkImage_Raster::onAsLegacyBitmap() then shares the pixels
+  and keeps the original color type.
 
   Launch Chrome with:
     --enable-features=AccessibilityCanvas:CanvasAccessibilityMode/Advanced
     --force-renderer-accessibility
-    (WebGPU: also --enable-unsafe-webgpu on Linux)
+  Optional, for canvas B on machines without a GPU:
+    --enable-unsafe-swiftshader
 -->
-<h1>ImageContents() non-kN32 samples</h1>
-<p id="status" style="white-space: pre;">c2d_gpu_unorm8: drawn
-c2d_gpu_f16: drawn
-webgl_unpremul: WebGL2 unavailable
-webgl_f16: WebGL2 unavailable
-webgpu_f16: no adapter
+<h1>ImageContents() non-kN32 samples (CPU paths)</h1>
+<p id="status">webgl_unpremul: WebGL unavailable (try --enable-unsafe-swiftshader)
+bitmaprenderer_f16: drawn (ImageData pixelFormat=rgba-float16)
+bitmaprenderer_f16_premul: drawn (ImageData pixelFormat=rgba-float16)
 </p>
 
 <section>
-  <h2>A. 2D, GPU, unorm8</h2>
-  <canvas id="c2d_gpu_unorm8" width="768" height="384"></canvas>
-  <pre>Expected: kRGBA_8888_SkColorType (Linux, ChromeOS, Windows).
-On Android, kRGBA_8888 == kN32. On Mac with scanout it is kBGRA_8888 == kN32.</pre>
+  <h2>A. bitmaprenderer + float16 ImageBitmap (premultiplyAlpha:"none")</h2>
+  <canvas id="bitmaprenderer_f16" width="768" height="384"></canvas>
+  <pre>Expected: kRGBA_F16_SkColorType, kUnpremul_SkAlphaType. Works without a GPU.
+
+ImageData(rgba-float16)
+ → createImageBitmap(..., {premultiplyAlpha:"none"})
+ → StaticBitmapImageTransform::ApplyUsingPixmap(), which keeps F16
+   (GetDestSharedImageFormat) and calls bm.setImmutable()
+ → transferFromImageBitmap()
+ → ImageBitmapRenderingContext::GetImage() returns it as-is
+ → asLegacyBitmap() shares the immutable pixel ref, so F16 is kept.</pre>
 </section>
 
 <section>
-  <h2>B. 2D, GPU, float16</h2>
-  <canvas id="c2d_gpu_f16" width="768" height="384"></canvas>
-  <pre>Expected: kRGBA_F16_SkColorType on all platforms.
-Needs the GPU path. A CPU-rendered float16 canvas comes back as kN32.</pre>
-</section>
-
-<section>
-  <h2>C. WebGL2, premultipliedAlpha:false</h2>
+  <h2>B. WebGL, premultipliedAlpha:false (optional)</h2>
   <canvas id="webgl_unpremul" width="768" height="384"></canvas>
-  <pre>Expected: kRGBA_8888_SkColorType, kUnpremul_SkAlphaType
-(DrawingBuffer::GetRGBAUnacceleratedStaticBitmapImage()).
-Not N32 except on Android.</pre>
+  <pre>Expected: kRGBA_8888_SkColorType, kUnpremul_SkAlphaType.
+DrawingBuffer::GetRGBAUnacceleratedStaticBitmapImage() reads pixels into
+SkData → RasterFromData (immutable). This does not depend on GPU compositing,
+but it needs a WebGL context. Without a GPU, use --enable-unsafe-swiftshader.</pre>
 </section>
 
 <section>
-  <h2>D. WebGL2, drawingBufferStorage(RGBA16F)</h2>
-  <canvas id="webgl_f16" width="768" height="384"></canvas>
-  <pre>Expected: kRGBA_F16_SkColorType on all platforms.</pre>
-</section>
-
-<section>
-  <h2>E. WebGPU, rgba16float</h2>
-  <canvas id="webgpu_f16" width="768" height="384"></canvas>
-  <pre>Expected: kRGBA_F16_SkColorType on all platforms.</pre>
+  <h2>Control: bitmaprenderer + float16 ImageBitmap (premultiplied)</h2>
+  <canvas id="bitmaprenderer_f16_premul" width="768" height="384"></canvas>
+  <pre>Expected: kN32 (BGRA on Linux). This uses ApplyWithBlit(), and the
+SkSurface snapshot is only temporarily immutable, so Skia copies it to N32.</pre>
 </section>
 
 <script>
@@ -78,13 +71,11 @@ const statusEl = document.getElementById('status');
 function log(msg) {
   console.log(msg);
   statusEl.textContent += msg + '\n';
-  statusEl.style.whiteSpace = 'pre';
 }
 
-// Renders OCR-friendly text into an OffscreenCanvas. Using an OffscreenCanvas
-// (not an HTMLCanvasElement) means no text runs are recorded on any <canvas>
-// in the document, so the target canvases keep text_runs_.empty() == true,
-// which HTMLCanvasAccessibilityManager::ShouldRunOCR() requires.
+// Text is drawn into an OffscreenCanvas, never onto an HTMLCanvasElement, so
+// the target canvases record no text runs. HTMLCanvasAccessibilityManager::
+// ShouldRunOCR() requires text_runs_ to be empty.
 function makeTextSource(label) {
   const oc = new OffscreenCanvas(W, H);
   const ctx = oc.getContext('2d');
@@ -101,30 +92,41 @@ function makeTextSource(label) {
   return oc;
 }
 
-// A + B: 2D canvas. The canvas is larger than 128x129 so it is accelerated
-// even without AcceleratedSmallCanvases. willReadFrequently is left at its
-// default and nothing reads pixels back, so the canvas stays on the GPU.
-function draw2D(id, settings, label) {
-  const canvas = document.getElementById(id);
-  const ctx = canvas.getContext('2d', settings);
-  if (!ctx) { log(id + ': 2D context unavailable'); return; }
-  if (settings.colorType &&
-      ctx.getContextAttributes().colorType !== settings.colorType) {
-    log(id + ': colorType ' + settings.colorType + ' not supported');
+// Returns an ImageData with pixelFormat "rgba-float16" (kRGBA_F16_SkColorType
+// in ImageData::GetSkPixmap()).
+function makeFloat16ImageData(label) {
+  const ctx = makeTextSource(label).getContext('2d');
+  // Preferred: ask getImageData() for float16 directly.
+  try {
+    const id = ctx.getImageData(0, 0, W, H, { pixelFormat: 'rgba-float16' });
+    if (id.pixelFormat === 'rgba-float16') return id;
+  } catch (e) { /* fall through */ }
+  // Fallback: convert an unorm8 ImageData by hand.
+  if (typeof Float16Array === 'undefined') {
+    throw new Error('Float16Array / rgba-float16 ImageData unsupported');
   }
-  ctx.drawImage(makeTextSource(label), 0, 0);
-  log(id + ': drawn');
+  const src = ctx.getImageData(0, 0, W, H).data;
+  const f16 = new Float16Array(src.length);
+  for (let i = 0; i < src.length; ++i) f16[i] = src[i] / 255;
+  return new ImageData(f16, W, H, { pixelFormat: 'rgba-float16' });
 }
 
-// Draws `source` (an OffscreenCanvas) as a full-canvas textured quad.
-function blitWithWebGL2(gl, source) {
-  const vs = `#version 300 es
-    in vec2 p; out vec2 uv;
-    void main() { uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-                  gl_Position = vec4(p, 0.0, 1.0); }`;
-  const fs = `#version 300 es
-    precision mediump float; in vec2 uv; uniform sampler2D t; out vec4 o;
-    void main() { o = texture(t, uv); }`;
+async function drawBitmapRenderer(id, premultiplyAlpha, label) {
+  const imageData = makeFloat16ImageData(label);
+  const bitmap = await createImageBitmap(imageData, { premultiplyAlpha });
+  const canvas = document.getElementById(id);
+  const ctx = canvas.getContext('bitmaprenderer');
+  ctx.transferFromImageBitmap(bitmap);
+  log(id + ': drawn (ImageData pixelFormat=' + imageData.pixelFormat + ')');
+}
+
+// Draws `source` as a full-canvas textured quad. Works with WebGL1 and WebGL2.
+function blit(gl, source) {
+  const vs = 'attribute vec2 p; varying vec2 uv;' +
+      'void main(){uv=vec2(p.x*0.5+0.5,0.5-p.y*0.5);' +
+      'gl_Position=vec4(p,0.0,1.0);}';
+  const fs = 'precision mediump float; varying vec2 uv; uniform sampler2D t;' +
+      'void main(){gl_FragColor=texture2D(t,uv);}';
   const compile = (type, src) => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
@@ -138,90 +140,42 @@ function blitWithWebGL2(gl, source) {
   gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
   gl.linkProgram(prog);
   gl.useProgram(prog);
-
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER,
-                new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
-                gl.STATIC_DRAW);
+                new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'p');
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-
-  const tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-
   gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
-// C: premultipliedAlpha:false sends HTMLCanvasElement::Snapshot() down the
-// GetRGBAUnacceleratedStaticBitmapImage() path (RGBA_8888, unpremul).
-// preserveDrawingBuffer keeps the back buffer contents for later snapshots.
 function drawWebGLUnpremul() {
   const canvas = document.getElementById('webgl_unpremul');
-  const gl = canvas.getContext('webgl2', {
-    premultipliedAlpha: false,
-    preserveDrawingBuffer: true,
-  });
-  if (!gl) { log('webgl_unpremul: WebGL2 unavailable'); return; }
-  blitWithWebGL2(gl, makeTextSource('WebGL2 premultipliedAlpha:false'));
+  const attrs = { premultipliedAlpha: false, preserveDrawingBuffer: true };
+  const gl = canvas.getContext('webgl2', attrs) ||
+             canvas.getContext('webgl', attrs);
+  if (!gl) {
+    log('webgl_unpremul: WebGL unavailable ' +
+        '(try --enable-unsafe-swiftshader)');
+    return;
+  }
+  blit(gl, makeTextSource('WebGL premultipliedAlpha:false'));
   log('webgl_unpremul: drawn');
 }
 
-// D: an RGBA16F drawing buffer makes WebGLRenderingContextBase::
-// GetSharedImageFormat() return RGBA_F16, so the snapshot shared image is F16.
-function drawWebGLF16() {
-  const canvas = document.getElementById('webgl_f16');
-  const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true });
-  if (!gl) { log('webgl_f16: WebGL2 unavailable'); return; }
-  if (typeof gl.drawingBufferStorage !== 'function') {
-    log('webgl_f16: drawingBufferStorage() unsupported');
-    return;
-  }
-  gl.getExtension('EXT_color_buffer_half_float');
-  gl.getExtension('EXT_color_buffer_float');
-  gl.drawingBufferStorage(gl.RGBA16F, W, H);
-  if (gl.getError() !== gl.NO_ERROR ||
-      gl.drawingBufferFormat !== gl.RGBA16F) {
-    log('webgl_f16: RGBA16F drawing buffer not supported');
-    return;
-  }
-  blitWithWebGL2(gl, makeTextSource('WebGL2 RGBA16F drawing buffer'));
-  log('webgl_f16: drawn');
-}
-
-// E: a WebGPU canvas configured as rgba16float has an RGBA_F16 swap buffer
-// format, so GPUCanvasContext::GetImage() snapshots an F16 shared image.
-async function drawWebGPUF16() {
-  if (!navigator.gpu) { log('webgpu_f16: WebGPU unavailable'); return; }
-  const adapter = await navigator.gpu.requestAdapter();
-  if (!adapter) { log('webgpu_f16: no adapter'); return; }
-  const device = await adapter.requestDevice();
-  const canvas = document.getElementById('webgpu_f16');
-  const ctx = canvas.getContext('webgpu');
-  ctx.configure({
-    device,
-    format: 'rgba16float',
-    alphaMode: 'opaque',
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
-  });
-  device.queue.copyExternalImageToTexture(
-      { source: makeTextSource('WebGPU rgba16float') },
-      { texture: ctx.getCurrentTexture() },
-      [W, H]);
-  log('webgpu_f16: drawn');
-}
-
-draw2D('c2d_gpu_unorm8', {}, '2D GPU unorm8');
-draw2D('c2d_gpu_f16', { colorType: 'float16' }, '2D GPU float16');
+drawBitmapRenderer('bitmaprenderer_f16', 'none',
+                   'bitmaprenderer float16 unpremul')
+    .catch(e => log('bitmaprenderer_f16: ' + e));
 drawWebGLUnpremul();
-drawWebGLF16();
-drawWebGPUF16().catch(e => log('webgpu_f16: ' + e));
+drawBitmapRenderer('bitmaprenderer_f16_premul', 'premultiply',
+                   'bitmaprenderer float16 premul (control)')
+    .catch(e => log('bitmaprenderer_f16_premul: ' + e));
 </script>
 
 
