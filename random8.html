@@ -1,34 +1,10 @@
-<html lang="en">
+<!DOCTYPE html>
+<html>
 <body>
-  <main>
-    <article aria-labelledby="my-post-title">
-      <h1 id="my-post-title">MyFeature Design Proposal</h1>
-      <p>Overview of the Foo service architecture and rollout plan.</p>
-    </article>
-
-    <section aria-labelledby="my-comments-heading">
-      <h2 id="my-comments-heading">Comments</h2>
-
-      <!-- Top-level comment -->
-      <div class="my-comment" role="comment" aria-labelledby="foo-comment-meta">
-        <div id="foo-comment-meta" class="my-comment-meta">
-          <span class="my-comment-author">FooUser</span> ·
-          <time datetime="2026-12-21T10:15:00Z">Dec 21, 2026 at 10:15 AM</time>
-        </div>
-        <p>Consider adding rate limiting to the Bar endpoint before launch.</p>
-        <button type="button">Reply</button>
-
-        <!-- Nested comment representing a reply to the parent comment -->
-        <div class="my-comment" role="comment" aria-labelledby="bar-reply-meta">
-          <div id="bar-reply-meta" class="my-comment-meta">
-            <span class="my-comment-author">BarUser</span> ·
-            <time datetime="2026-12-21T10:30:00Z">Dec 21, 2026 at 10:30 AM</time>
-          </div>
-          <p>Good catch—I will configure a Baz quota in the next revision.</p>
-          <button type="button">Reply</button>
-        </div>
-      </div>
-    </section>
-  </main>
+  <div role="comment">Regular <ul>comment</ul></div>
+  <div role="comment" tabindex="0">
+    <p>Focusable comment</p>
+    <p>line2</p>
+  </div>
 </body>
 </html>
