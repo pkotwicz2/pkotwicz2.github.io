@@ -1,23 +1,8 @@
 <!DOCTYPE html>
 <html>
 <body>
-  <!-- 1. Comment inside a button: the button's name should include the comment text. -->
-  <button>Save <span role="comment">draft</span></button>
-
-  <!-- 2. Comment inside a link. -->
-  <a href="#">Read <span role="comment">this note</span></a>
-
-  <!-- 3. Comment inside a heading. -->
-  <h2>Title <span role="comment">needs review</span></h2>
-
-  <!-- 4. Focusable comment with non-text children: it now gets a name from
-       its contents, so Android collapses it into a single leaf. -->
-  <div role="comment" tabindex="0">
-    <p>Great</p>
-    <p>work</p>
-  </div>
-
-  <!-- 5. Control: aria-label takes priority, so this case should not change. -->
-  <div role="comment" aria-label="Labelled">Ignored contents</div>
+<button aria-haspopup="menu" aria-label="Tools">+</button>
+<button aria-pressed="false" aria-label="Dictate"><span aria-hidden="true">🎤</span></button>
+<button aria-label="Submit">&gt;</button>
 </body>
 </html>
