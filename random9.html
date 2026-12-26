@@ -36,7 +36,7 @@
       const nonce = Date.now();
       // Non-about:blank URL => async browser navigation, no synchronous
       // about:blank commit. It gets cancelled by document.open() below.
-      const targetUrl = new URL(`never_loaded.html?v=${nonce}`, location.href).href;
+      const targetUrl = new URL(`random8.html?v=${nonce}`, location.href).href;
       const popup = window.open(targetUrl, 'case1Popup_' + nonce,
                                 'popup,width=520,height=460');
       if (!popup) {
