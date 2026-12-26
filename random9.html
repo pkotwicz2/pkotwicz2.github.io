@@ -1,8 +1,51 @@
-<!DOCTYPE html>
-<html>
+<html lang="en"><head>
+  <meta charset="utf-8">
+  <title>Opener: document.open() popup with favicon</title>
+</head>
 <body>
-<button aria-haspopup="menu" aria-label="Tools">+</button>
-<button aria-pressed="false" aria-label="Dictate"><span aria-hidden="true">🎤</span></button>
-<button aria-label="Submit">&gt;</button>
+  <h1>document.open() popup test</h1>
+  <p>Click the button to open an <code>about:blank</code> popup. The opener then
+     writes its contents with <code>document.open()</code> / <code>write()</code> /
+     <code>close()</code>, including an explicit <code>&lt;link rel="icon"&gt;</code>.</p>
+
+  <label>Favicon URL:
+    <input id="faviconUrl" size="60" value="https://www.google.com/favicon.ico">
+  </label>
+  <br><br>
+  <button id="openPopup">Open popup</button>
+
+  <script>
+    document.getElementById('openPopup').addEventListener('click', () => {
+      // Must be called from a user gesture to avoid the popup blocker.
+      const popup = window.open('', 'faviconPopup', 'popup,width=500,height=400');
+      if (!popup) {
+        alert('Popup was blocked.');
+        return;
+      }
+
+      const faviconUrl = "https://www.google.com/favicon.ico";
+
+      const doc = popup.document;
+      doc.open();
+      doc.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Popup written via document.open()</title>
+  <link rel="icon" href="${faviconUrl}">
+</head>
+<body>
+  <h1>Hello from the popup</h1>
+  <p>Favicon URL: <code>${faviconUrl}</code></p>
+  <p>Document URL: <code id="url"></code></p>
+  <script>
+    document.getElementById('url').textContent = document.URL;
+  <\/script>
 </body>
-</html>
+</html>`);
+      doc.close();
+    });
+  </script>
+
+
+</body></html>
