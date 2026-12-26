@@ -1,20 +1,44 @@
 <html lang="en"><head>
   <meta charset="utf-8">
-  <title>Opener: document.open() popup with favicon</title>
+  <title>Case 1: empty page_urls_ in UpdateFaviconMappingsAndFetch()</title>
 </head>
-<body> 
- <button id="openPopup">Open popup</button>
+<body>
+  <h1>Case 1: document.write() popup + web manifest</h1>
+  <ol>
+    <li>Serve this directory over HTTP (not file://: an opaque origin
+        suppresses manifest reporting).</li>
+    <li>Use a regular (non-incognito) profile.</li>
+    <li>Click the button. The popup is opened with <code>window.open('')</code>
+        so no navigation commits and <code>FetchFavicon()</code> never runs;
+        <code>rfh-&gt;GetLastCommittedURL()</code> stays empty.</li>
+    <li>The popup's document is written via <code>document.open()/write()</code>
+        and contains <code>&lt;link rel="manifest"&gt;</code>. After the load
+        event, the popup inserts <code>&lt;link rel="icon"&gt;</code>, which sends
+        <code>UpdateFaviconURL(kLinkElementChange)</code>, so
+        <code>OnUpdateCandidates(GURL(), ..., manifest_url)</code> takes the
+        manifest path and calls <code>UpdateFaviconMappingsAndFetch({}, ...)</code>.</li>
+  </ol>
+
+  <label>Favicon URL:
+    <input id="faviconUrl" size="60" value="https://www.google.com/favicon.ico">
+  </label>
+  <br><br>
+  <button id="openPopup">Open popup</button>
 
   <script>
     document.getElementById('openPopup').addEventListener('click', () => {
-      // Must be called from a user gesture to avoid the popup blocker.
-      const popup = window.open('', 'faviconPopup', 'popup,width=500,height=400');
+      // Empty URL => no navigation is committed for the popup.
+      const popup = window.open('', 'case1Popup', 'popup,width=520,height=420');
       if (!popup) {
         alert('Popup was blocked.');
         return;
       }
 
-      const faviconUrl = "https://www.google.com/favicon.ico";
+      // Cache-bust so FaviconService::WasUnableToDownloadFavicon(manifest_url)
+      // doesn't cause the manifest to be skipped on repeated runs.
+      const nonce = Date.now();
+      const manifestUrl = new URL(`manifest.json?v=${nonce}`, location.href).href;
+      const faviconUrl = document.getElementById('faviconUrl').value;
 
       const doc = popup.document;
       doc.open();
@@ -22,15 +46,60 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Popup written via document.open()</title>
-  <link rel="icon" href="${faviconUrl}">
+  <title>Case 1 popup</title>
+  <link rel="manifest" href="${manifestUrl}">
 </head>
 <body>
-  <h1>Hello from the popup</h1>
+  <h1>Case 1 popup</h1>
+  <p>Manifest URL: <code>${manifestUrl}</code></p>
   <p>Favicon URL: <code>${faviconUrl}</code></p>
-  <p>Document URL: <code id="url"></code></p>
+  <p>document.URL: <code id="url"></code></p>
+  <p id="status">Waiting for load event...</p>
+  <button id="again">Re-add favicon link (new URL)</button>
+  <button id="manifest">Replace manifest link (new URL)</button>
   <script>
     document.getElementById('url').textContent = document.URL;
+
+    function addIcon(href) {
+      document.querySelectorAll('link[rel="icon"]').forEach(l => l.remove());
+      const link = document.createElement('link');
+      link.rel = 'icon';
+      link.href = href;
+      document.head.appendChild(link);
+      document.getElementById('status').textContent =
+          'Inserted <link rel=icon href=' + href + '> at ' + new Date().toISOString();
+    }
+
+    // A <link rel=icon> written before document.close() is ignored because
+    // LocalFrame::UpdateFaviconURL() bails while !LoadEventFinished(). Insert
+    // it after the load event so kLinkElementChange is sent to the browser.
+    window.addEventListener('load', () => {
+      setTimeout(() => {
+        addIcon(${JSON.stringify(faviconUrl)});
+        // Fallback trigger: if the manifest notification sent during parsing
+        // was dropped by ContentFaviconDriver (onload not yet completed), swap
+        // in a new manifest URL. DidUpdateWebManifestURL() then calls
+        // OnUpdateCandidates(GURL(), FaviconURLs(), manifest_url) because
+        // FaviconURLs() is now non-empty.
+        setTimeout(() => replaceManifest(), 500);
+      }, 0);
+    });
+
+    function replaceManifest() {
+      document.querySelectorAll('link[rel="manifest"]').forEach(l => l.remove());
+      const link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = new URL('manifest.json?v=' + Date.now(), document.URL).href;
+      document.head.appendChild(link);
+      document.getElementById('status').textContent +=
+          ' | Replaced manifest with ' + link.href;
+    }
+
+    // Changing the candidate list re-runs OnUpdateCandidates().
+    document.getElementById('again').addEventListener('click', () => {
+      addIcon(${JSON.stringify(faviconUrl)} + '?v=' + Date.now());
+    });
+    document.getElementById('manifest').addEventListener('click', replaceManifest);
   <\/script>
 </body>
 </html>`);
