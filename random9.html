@@ -3,21 +3,27 @@
   <title>Case 1: empty page_urls_ in UpdateFaviconMappingsAndFetch()</title>
 </head>
 <body>
-  <h1>Case 1: document.write() popup + web manifest</h1>
+  <h1>Case 1: never-committed popup + document.write() + web manifest</h1>
   <ol>
     <li>Serve this directory over HTTP (not file://: an opaque origin
-        suppresses manifest reporting).</li>
-    <li>Use a regular (non-incognito) profile.</li>
-    <li>Click the button. The popup is opened with <code>window.open('')</code>
-        so no navigation commits and <code>FetchFavicon()</code> never runs;
+        suppresses manifest reporting). Use a non-incognito profile.</li>
+    <li>The popup is opened with <code>window.open(url)</code> where url is NOT
+        about:blank, so there is no synchronous about:blank commit (which
+        would call <code>FetchFavicon(about:blank)</code>).</li>
+    <li>In the same task, the opener calls <code>popup.document.open()</code> on
+        the popup's initial empty document. Because the popup has a provisional
+        navigation, <code>Document::open()</code> calls
+        <code>StopAllLoaders()</code>, cancelling it. Nothing ever commits, so
+        <code>FetchFavicon()</code> never runs and
         <code>rfh-&gt;GetLastCommittedURL()</code> stays empty.</li>
-    <li>The popup's document is written via <code>document.open()/write()</code>
-        and contains <code>&lt;link rel="manifest"&gt;</code>. After the load
-        event, the popup inserts <code>&lt;link rel="icon"&gt;</code>, which sends
-        <code>UpdateFaviconURL(kLinkElementChange)</code>, so
-        <code>OnUpdateCandidates(GURL(), ..., manifest_url)</code> takes the
-        manifest path and calls <code>UpdateFaviconMappingsAndFetch({}, ...)</code>.</li>
+    <li>The written document has <code>&lt;link rel="manifest"&gt;</code>. After
+        load, the popup inserts <code>&lt;link rel="icon"&gt;</code>
+        (kLinkElementChange), and then swaps in a new manifest URL. Either
+        reaches <code>OnUpdateCandidates(GURL(), ..., manifest_url)</code> and
+        <code>UpdateFaviconMappingsAndFetch({}, manifest_url, ...)</code>.</li>
   </ol>
+  <p>If the popup shows "never_loaded.html", the navigation was not cancelled
+     and the repro failed.</p>
 
   <label>Favicon URL:
     <input id="faviconUrl" size="60" value="https://www.google.com/favicon.ico">
@@ -27,8 +33,12 @@
 
   <script>
     document.getElementById('openPopup').addEventListener('click', () => {
-      // Empty URL => no navigation is committed for the popup.
-      const popup = window.open('', 'case1Popup', 'popup,width=520,height=420');
+      const nonce = Date.now();
+      // Non-about:blank URL => async browser navigation, no synchronous
+      // about:blank commit. It gets cancelled by document.open() below.
+      const targetUrl = new URL(`never_loaded.html?v=${nonce}`, location.href).href;
+      const popup = window.open(targetUrl, 'case1Popup_' + nonce,
+                                'popup,width=520,height=460');
       if (!popup) {
         alert('Popup was blocked.');
         return;
@@ -36,10 +46,10 @@
 
       // Cache-bust so FaviconService::WasUnableToDownloadFavicon(manifest_url)
       // doesn't cause the manifest to be skipped on repeated runs.
-      const nonce = Date.now();
       const manifestUrl = new URL(`manifest.json?v=${nonce}`, location.href).href;
       const faviconUrl = document.getElementById('faviconUrl').value;
 
+      // Must run synchronously, before the navigation to `targetUrl` commits.
       const doc = popup.document;
       doc.open();
       doc.write(`<!DOCTYPE html>
@@ -50,15 +60,22 @@
   <link rel="manifest" href="${manifestUrl}">
 </head>
 <body>
-  <h1>Case 1 popup</h1>
+  <h1>Case 1 popup (written via document.write)</h1>
+  <p>Cancelled navigation target: <code>${targetUrl}</code></p>
   <p>Manifest URL: <code>${manifestUrl}</code></p>
   <p>Favicon URL: <code>${faviconUrl}</code></p>
-  <p>document.URL: <code id="url"></code></p>
+  <p>document.URL (renderer): <code id="url"></code></p>
   <p id="status">Waiting for load event...</p>
   <button id="again">Re-add favicon link (new URL)</button>
   <button id="manifest">Replace manifest link (new URL)</button>
   <script>
     document.getElementById('url').textContent = document.URL;
+
+    function log(msg) {
+      const p = document.createElement('p');
+      p.textContent = new Date().toISOString() + ' ' + msg;
+      document.body.appendChild(p);
+    }
 
     function addIcon(href) {
       document.querySelectorAll('link[rel="icon"]').forEach(l => l.remove());
@@ -66,24 +83,8 @@
       link.rel = 'icon';
       link.href = href;
       document.head.appendChild(link);
-      document.getElementById('status').textContent =
-          'Inserted <link rel=icon href=' + href + '> at ' + new Date().toISOString();
+      log('Inserted <link rel=icon href=' + href + '>');
     }
-
-    // A <link rel=icon> written before document.close() is ignored because
-    // LocalFrame::UpdateFaviconURL() bails while !LoadEventFinished(). Insert
-    // it after the load event so kLinkElementChange is sent to the browser.
-    window.addEventListener('load', () => {
-      setTimeout(() => {
-        addIcon(${JSON.stringify(faviconUrl)});
-        // Fallback trigger: if the manifest notification sent during parsing
-        // was dropped by ContentFaviconDriver (onload not yet completed), swap
-        // in a new manifest URL. DidUpdateWebManifestURL() then calls
-        // OnUpdateCandidates(GURL(), FaviconURLs(), manifest_url) because
-        // FaviconURLs() is now non-empty.
-        setTimeout(() => replaceManifest(), 500);
-      }, 0);
-    });
 
     function replaceManifest() {
       document.querySelectorAll('link[rel="manifest"]').forEach(l => l.remove());
@@ -91,11 +92,24 @@
       link.rel = 'manifest';
       link.href = new URL('manifest.json?v=' + Date.now(), document.URL).href;
       document.head.appendChild(link);
-      document.getElementById('status').textContent +=
-          ' | Replaced manifest with ' + link.href;
+      log('Replaced manifest with ' + link.href);
     }
 
-    // Changing the candidate list re-runs OnUpdateCandidates().
+    // A <link rel=icon> written before document.close() is ignored because
+    // LocalFrame::UpdateFaviconURL() bails while !LoadEventFinished(), so
+    // insert it after the load event.
+    window.addEventListener('load', () => {
+      document.getElementById('status').textContent = 'Load event fired.';
+      setTimeout(() => {
+        addIcon(${JSON.stringify(faviconUrl)});
+        // Fallback: if the manifest notification sent during parsing was
+        // dropped by ContentFaviconDriver, a new manifest URL triggers
+        // DidUpdateWebManifestURL() -> OnUpdateCandidates() now that
+        // FaviconURLs() is non-empty.
+        setTimeout(replaceManifest, 500);
+      }, 0);
+    });
+
     document.getElementById('again').addEventListener('click', () => {
       addIcon(${JSON.stringify(faviconUrl)} + '?v=' + Date.now());
     });
