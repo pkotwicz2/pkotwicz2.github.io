@@ -2,13 +2,8 @@
   <meta charset="utf-8">
   <title>Opener: document.open() popup with favicon</title>
 </head>
-<body>
-  <h1>document.open() popup test</h1>
-  <p>Click the button to open an <code>about:blank</code> popup. The opener then
-     writes its contents with <code>document.open()</code> / <code>write()</code> /
-     <code>close()</code>, including an explicit <code>&lt;link rel="icon"&gt;</code>.</p>
-
-  <button id="openPopup">Open popup</button>
+<body> 
+ <button id="openPopup">Open popup</button>
 
   <script>
     document.getElementById('openPopup').addEventListener('click', () => {
