@@ -3,6 +3,8 @@
     <link rel="icon" href="/icon.png?q=123" id="icon"></link>
     <script>
       function UpdateIcon1() {
+        const state = { pageId: 2, section: "1_part2.html" };
+        history.pushState(state, "", "/1_part2.html");
         document.getElementById("icon").href="/icon.png?q=2";
         UpdateTextContent();
       }
