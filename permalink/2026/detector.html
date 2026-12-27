@@ -1,0 +1,29 @@
+<html>
+  <head>
+    <link rel="icon" href="/icon.png?q=123" id="icon"></link>
+    <script>
+      function UpdateIcon1() {
+        document.getElementById("icon").href="/icon.png?q=2";
+        UpdateTextContent();
+      }
+
+      function UpdateIcon2() {
+        document.getElementById("icon").href="/icon.png?q=123";
+        UpdateTextContent();
+      }
+
+      function UpdateTextContent() {
+        var num = performance.getEntriesByName("https://pkotwicz2.github.io/icon.png?q=123").length;
+        document.getElementById("log").innerText += "\n" + num;
+      }
+    </script>
+  </head>
+  <body>
+    <div id="log"></div>
+    <script>
+      window.setTimeout(UpdateIcon1, 10000);
+      window.setTimeout(UpdateIcon2, 20000);
+      window.setTimeout(UpdateTextContent, 30000);      
+    </script>
+  </body>
+</html>
